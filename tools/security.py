@@ -229,3 +229,4 @@ def fast_pattern_scan(file_path: str, pattern: str) -> str:
 
     header = f"AVX2 scan matched {len(matches)}{'+' if len(matches) == 25 else ''} occurrence(s) of '{pattern}' in {os.path.basename(clean_path)} ({data_len:,} bytes):"
     return "\n".join([header, *matches])
+
