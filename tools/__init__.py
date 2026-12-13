@@ -25,6 +25,13 @@ from .spotify_mgr import (
     spotify_get_playlist_tracks, spotify_add_track_to_playlist
 )
 from .notes import get_notes, create_note, update_note, delete_note
+from .security import (
+    check_hardware_crypto_support,
+    generate_hardware_random,
+    aes_encrypt_text,
+    aes_decrypt_text,
+    fast_pattern_scan,
+)
 
 __all__ = [
     "launch_program", 
@@ -82,5 +89,10 @@ __all__ = [
     "delete_note",
     "get_current_model",
     "list_available_models",
-    "switch_ai_model"
+    "switch_ai_model",
+    "check_hardware_crypto_support",
+    "generate_hardware_random",
+    "aes_encrypt_text",
+    "aes_decrypt_text",
+    "fast_pattern_scan"
 ]
