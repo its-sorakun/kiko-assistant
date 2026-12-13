@@ -175,10 +175,11 @@ def aes_decrypt_text(vault_token: str, passphrase: str) -> str:
     return f"Engine: {msg}\nDecrypted Text:\n{text}"
 
 
-def fast_pattern_scan(file_path: str, pattern: str) -> str:
+def fast_pattern_scan(file_path: str, pattern: str, case_sensitive: bool = False) -> str:
     """
-    Scans a local file for an exact byte/text pattern at 32 bytes per cycle using AVX2
-    (vpcmpeqb + vpmovmskb via kiko_asm.dll) and returns matching offsets and line previews.
+    Scans a local file for a text/byte pattern at 32 bytes per cycle using AVX2
+    (vpcmpeqb + vpmovmskb via kiko_asm.dll) and returns matching line numbers, byte offsets, and previews.
+    Defaults to case-insensitive ASCII matching via in-register SIMD case folding unless case_sensitive=True.
     """
     asm_lib = get_kiko_asm()
     if asm_lib is None:
@@ -197,16 +198,18 @@ def fast_pattern_scan(file_path: str, pattern: str) -> str:
     except Exception as exc:
         return f"Failed to read '{clean_path}': {exc}"
 
-    print(f"   [⚡ Running AVX2 32-byte/cycle pattern scan on {os.path.basename(clean_path)}...]")
+    mode_label = "exact" if case_sensitive else "case-insensitive"
+    print(f"   [⚡ Running AVX2 32-byte/cycle {mode_label} scan on {os.path.basename(clean_path)}...]")
     data_len = len(data)
     needle_len = len(needle)
     base_ptr = ctypes.cast(ctypes.c_char_p(data), ctypes.c_void_p).value or 0
     needle_ptr = ctypes.c_char_p(needle)
+    search_fn = asm_lib.kiko_find_bytes if case_sensitive else asm_lib.kiko_find_bytes_nocase
 
     matches = []
     offset = 0
     while offset + needle_len <= data_len and len(matches) < 25:
-        rel_idx = asm_lib.kiko_find_bytes(
+        rel_idx = search_fn(
             base_ptr + offset,
             data_len - offset,
             needle_ptr,
@@ -225,8 +228,8 @@ def fast_pattern_scan(file_path: str, pattern: str) -> str:
         offset = abs_idx + max(1, needle_len)
 
     if not matches:
-        return f"AVX2 scan found 0 matches for '{pattern}' in {clean_path} ({data_len:,} bytes scanned)."
+        return f"AVX2 {mode_label} scan found 0 matches for '{pattern}' in {clean_path} ({data_len:,} bytes scanned)."
 
-    header = f"AVX2 scan matched {len(matches)}{'+' if len(matches) == 25 else ''} occurrence(s) of '{pattern}' in {os.path.basename(clean_path)} ({data_len:,} bytes):"
+    header = f"AVX2 {mode_label} scan matched {len(matches)}{'+' if len(matches) == 25 else ''} occurrence(s) of '{pattern}' in {os.path.basename(clean_path)} ({data_len:,} bytes):"
     return "\n".join([header, *matches])
 
