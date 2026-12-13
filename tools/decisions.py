@@ -34,7 +34,7 @@ DEFAULT_ROUTING_CRITERIA = {
     "weather": "Inquiries about weather conditions, temperature, rain warnings, or forecasts.",
     "system_hardware": "Checking CPU, GPU, RAM, storage drives, PC specs, hardware details, CPUID/ISA flags, AES-NI crypto support, generating hardware random passwords/tokens via RDRAND/RDSEED, encrypting or decrypting secrets/text via AES-NI, hypervisor status, kernel handles/pools/syscalls, temperature, battery, hardware specifications, managing Windows permissions (camera, microphone, location), or controlling system volume, microphone mute, per-app audio mixer, and switching audio output devices.",
     "window_screen": "Inspecting active window content, memory dump reading, analyzing the visual screen, or inspecting and analyzing image files, pictures, photos, screenshots, or visual attachments.",
-    "file_process": "Launching programs, killing processes, checking network ports, opening folders, finding files, scanning inside local files for patterns, or inspecting file/folder size and metadata.",
+    "file_process": "Launching programs, killing processes, checking network ports, opening folders, finding files, reading text/code file contents, searching inside local files for patterns, or inspecting file/folder size and metadata.",
     "power_standby": "Commands to sleep, nap, enter standby mode, lock the PC, or shut down.",
     "web_research": "Visiting websites, checking URLs or links, browsing web pages, online searches, real-world facts, current events, recent anime/movie releases, or PDF queries.",
     "notes_tasks": "Viewing, creating, updating, or deleting notes and to-dos in the local notes app."
@@ -149,7 +149,7 @@ CATEGORY_TOOL_MAPPING = {
     ],
     "file_process": [
         "launch_program", "force_kill_process", "get_process_by_port", "kill_process_by_port",
-        "open_directory", "list_directory_contents", "open_file", "inspect_path", "perform_global_search",
+        "open_directory", "list_directory_contents", "open_file", "read_file_contents", "inspect_path", "perform_global_search",
         "query_registry_value", "fast_pattern_scan"
     ],
     "power_standby": [
@@ -180,9 +180,10 @@ def prune_tools_for_prompt(user_input: str, all_tools_lookup: dict, default_tool
     Uses gemini-decision-1 for sub-second intent classification with local deterministic fast-paths.
     Returns: (chosen_category, pruned_tool_list, confidence)
     """
-    # Fast-path 1: Contextual retries or follow-ups ("try again", "look again", "retry")
-    # Retain all tools so the model is not deprived of whatever tool the previous turn utilized
-    if re.search(r'\b(try again|look again|search again|check again|retry|one more time|do it again|do that again|run again)\b', user_input, re.I):
+    # Fast-path 1: Contextual retries, corrections, or tool-usage reminders ("try again", "use your tools", "read properly")
+    # Retain all tools so the model is not deprived of whatever tool the previous turn needed
+    retry_correction_regex = r'\b(try again|look again|search again|check again|retry|one more time|do it again|do that again|run again|use your tools|use tools|read properly|check properly|actually read|doing it wrong)\b'
+    if re.search(retry_correction_regex, user_input, re.I):
         return ("all_tools", default_tools, 1.0)
 
     # Fast-path 2: Explicit URLs or web addresses directly route to web_research in 0ms
@@ -202,6 +203,15 @@ def prune_tools_for_prompt(user_input: str, all_tools_lookup: dict, default_tool
         pruned = [all_tools_lookup[name] for name in target_tool_names if name in all_tools_lookup]
         if pruned:
             return ("window_screen", pruned, 1.0)
+
+    # Fast-path 4: Explicit local text, code, config, or log filenames route directly to file_process in 0ms
+    text_ext_regex = r'\.(?:txt|md|py|cpp|c|h|hpp|asm|js|ts|css|json|yaml|yml|toml|ini|cfg|conf|log|csv|sql|ps1|bat|sh)\b'
+    if re.search(text_ext_regex, user_input, re.I):
+        target_tool_names = set(CATEGORY_TOOL_MAPPING.get("file_process", []))
+        target_tool_names.update(UNIVERSAL_TOOL_NAMES)
+        pruned = [all_tools_lookup[name] for name in target_tool_names if name in all_tools_lookup]
+        if pruned:
+            return ("file_process", pruned, 1.0)
 
     routing = route_intent(user_input)
     category = routing.get("choice", "casual_chat")
