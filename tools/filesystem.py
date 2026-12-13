@@ -210,3 +210,61 @@ def open_file(file_path: str) -> str:
     else:
         return f"Target file does not exist: {target}"
 
+
+def read_file_contents(file_path: str, max_bytes: int = 32768, start_line: int = 1) -> str:
+    """
+    Reads the raw text contents of a local file directly from disk with AVX2 binary detection.
+    Use this whenever asked to read, print, inspect, or summarize text, source code, config, log,
+    or markdown files without launching an external GUI editor. For PDFs use advanced_pdf_query.
+    Args:
+        file_path: Path to the file (supports '~' and Windows environment variables).
+        max_bytes: Maximum chunk size in bytes to read from disk (default 32KB).
+        start_line: Optional 1-based starting line offset when paging through large files.
+    """
+    target = _normalize_target_path(file_path)
+    if not os.path.exists(target):
+        return f"File does not exist: {target}. Run perform_global_search if the exact path is unknown."
+    if os.path.isdir(target):
+        return f"Target path is a directory, not a file: {target}. Use list_directory_contents instead."
+
+    read_cap = max(512, min(int(max_bytes or 32768), 131072))
+    first_line = max(1, int(start_line or 1))
+
+    try:
+        total_size = os.path.getsize(target)
+        print(f"   [📄 Reading file contents: {os.path.basename(target)} ({_format_size(total_size)})...]")
+        with open(target, "rb") as f:
+            raw = f.read(read_cap)
+    except PermissionError:
+        return f"Access Denied: Windows blocked read access to '{target}'."
+    except Exception as exc:
+        return f"Failed to read '{target}': {exc}"
+
+    if not raw:
+        return f"=== FILE CONTENTS: {target} ===\n[Empty file: 0 bytes]"
+
+    # Guard against accidental binary file ingestion via AVX2 32B/cycle NUL byte scan (preserving UTF-16 BOM text)
+    has_utf16_bom = raw.startswith(b"\xff\xfe") or raw.startswith(b"\xfe\xff")
+    if not has_utf16_bom:
+        from .asm_kernels import get_kiko_asm
+        asm_lib = get_kiko_asm()
+        is_binary = (
+            bool(asm_lib.kiko_has_null_byte(ctypes.c_char_p(raw), len(raw)))
+            if asm_lib is not None
+            else (b"\x00" in raw)
+        )
+        if is_binary:
+            return f"Refused binary read: '{target}' contains NUL bytes ({_format_size(total_size)}). Use inspect_path or analyze_image instead."
+
+    encoding = "utf-16" if has_utf16_bom else "utf-8"
+    text = raw.decode(encoding, errors="replace")
+    lines = text.splitlines()
+    selected = lines[first_line - 1 :] if first_line <= len(lines) else []
+
+    trunc_note = f" [TRUNCATED at {len(raw):,} / {total_size:,} bytes]" if len(raw) < total_size else ""
+    header = f"=== FILE CONTENTS: {target} ({total_size:,} bytes, {len(lines)} lines loaded){trunc_note} ==="
+    if not selected:
+        return f"{header}\n[No content at or after line {first_line}]"
+
+    return header + "\n" + "\n".join(selected)
+
