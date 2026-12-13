@@ -58,8 +58,78 @@ def get_system_stats() -> str:
     
     return f"CPU Usage: {cpu_usage}% (Temp: {cpu_temp}). RAM: {used_ram_gb}GB / {total_ram_gb}GB ({ram.percent}%). GPU Temp: {gpu_temp}"
 
-# In-memory cache for static hardware specifications to avoid repetitive 2-second CIM process spawns
+# In-memory cache for static hardware specifications and CPUID silicon info
 _cached_hardware_specs = None
+_cached_cpu_silicon = None
+
+CPU_PROBE_EXE = os.path.join(os.path.dirname(__file__), "cpu_probe", "cpu_probe.exe")
+NT_PROBE_EXE = os.path.join(os.path.dirname(__file__), "nt_syscall", "nt_probe.exe")
+
+
+def _probe_cpu_silicon(force_refresh: bool = False) -> dict:
+    """Executes cpu_probe.exe (NASM CPUID/RDTSCP/XGETBV) and caches static silicon telemetry."""
+    global _cached_cpu_silicon
+    if _cached_cpu_silicon is not None and not force_refresh:
+        return _cached_cpu_silicon
+    if not os.path.exists(CPU_PROBE_EXE):
+        return {"ok": False, "error": "cpu_probe.exe missing"}
+    try:
+        res = subprocess.run(
+            [CPU_PROBE_EXE],
+            capture_output=True,
+            text=True,
+            check=True,
+            creationflags=0x08000000,
+        )
+        data = json.loads(res.stdout)
+        if data.get("ok"):
+            _cached_cpu_silicon = data
+        return data
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def get_kernel_telemetry() -> str:
+    """
+    Retrieves live Windows kernel and process-environment telemetry directly via raw x64 SYSCALL
+    transitions (NtQuerySystemInformation bypassing ntdll stubs) and GS-segment TEB/PEB reads.
+    Reports SSN resolution, kernel handles, OS thread/process counts, paged/nonpaged pool usage,
+    context switches, and system calls without WMI overhead.
+    """
+    if not os.path.exists(NT_PROBE_EXE):
+        return f"Kernel telemetry error: nt_probe.exe not found at {NT_PROBE_EXE}."
+    try:
+        res = subprocess.run(
+            [NT_PROBE_EXE],
+            capture_output=True,
+            text=True,
+            check=True,
+            creationflags=0x08000000,
+        )
+        data = json.loads(res.stdout)
+        if not data.get("ok"):
+            return f"Kernel telemetry failed: {data.get('error', 'NTSTATUS error')}"
+
+        page_bytes = int(data.get("kernel_page_size", 4096))
+        mb = 1024 * 1024
+        paged_mb = (data.get("paged_pool_pages", 0) * page_bytes) / mb
+        nonpaged_mb = (data.get("nonpaged_pool_pages", 0) * page_bytes) / mb
+        avail_gb = (data.get("available_pages", 0) * page_bytes) / (1024 ** 3)
+        commit_gb = (data.get("committed_pages", 0) * page_bytes) / (1024 ** 3)
+        limit_gb = (data.get("commit_limit_pages", 0) * page_bytes) / (1024 ** 3)
+
+        hook_state = "HOOKED (Halo's Gate bypassed)" if data.get("ntdll_stub_hooked") else "Clean / Unhooked"
+        return "\n".join([
+            "=== NT KERNEL TELEMETRY (Direct x64 SYSCALL + GS:PEB) ===",
+            f"TEB: {data.get('teb_addr')} | PEB: {data.get('peb_addr')} | Session: {data.get('session_id')} | PEB Modules: {data.get('peb_loaded_modules')}",
+            f"NtQuerySystemInformation SSN: 0x{data.get('nt_query_system_info_ssn', 0):X} ({data.get('nt_query_system_info_ssn')}) | Stub: {hook_state}",
+            f"Active OS Objects: {data.get('processes')} Processes | {data.get('threads')} Threads | {data.get('kernel_handles')} Kernel Handles",
+            f"Kernel Memory Pools: Paged Pool {paged_mb:.1f} MB | Non-Paged Pool {nonpaged_mb:.1f} MB",
+            f"Commit & Pages (4KB): Available {avail_gb:.1f} GB | Committed {commit_gb:.1f} / {limit_gb:.1f} GB",
+            f"Counters: {data.get('context_switches'):,} Context Switches | {data.get('system_calls'):,} System Calls | {data.get('page_faults'):,} Page Faults",
+        ])
+    except Exception as exc:
+        return f"Kernel telemetry error: {exc}"
 
 def _probe_static_hardware(force_refresh: bool = False) -> dict:
     """
@@ -208,6 +278,21 @@ def get_hardware_details(force_refresh: bool = False) -> str:
         output_lines.append(f"Power: Battery at {battery.percent}% ({state})")
     else:
         output_lines.append("Power: Desktop AC (No battery)")
+
+    silicon = _probe_cpu_silicon(force_refresh=force_refresh)
+    if silicon.get("ok"):
+        isa = silicon.get("isa", {})
+        enabled_isa = [k.upper().replace("_", "-") for k, v in isa.items() if v]
+        cache = silicon.get("cache_kb", {})
+        addrs = silicon.get("addr_bits", {})
+        output_lines.extend([
+            "Silicon & ISA (CPUID + XGETBV + RDTSCP):",
+            f"   -> Vendor: {silicon.get('vendor')} | Family {silicon.get('family')}, Model {silicon.get('model')}, Stepping {silicon.get('stepping')}",
+            f"   -> Execution Environment: {silicon.get('environment')} | Hypervisor Bit: {silicon.get('hypervisor_present')}",
+            f"   -> Caches: L1d {cache.get('l1d_per_core')}KB, L1i {cache.get('l1i_per_core')}KB, L2 {cache.get('l2_per_core')}KB/core, L3 {cache.get('l3_shared')}KB shared ({cache.get('line_bytes')}B line)",
+            f"   -> Address Space: {addrs.get('physical')}-bit Physical / {addrs.get('virtual')}-bit Virtual | XCR0=0x{silicon.get('xcr0', 0):x} | TSC ~{silicon.get('tsc_mhz', 0):.0f} MHz",
+            f"   -> Active Extensions: {', '.join(enabled_isa)}",
+        ])
 
     return "\n".join(output_lines)
 
