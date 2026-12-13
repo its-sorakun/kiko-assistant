@@ -8,9 +8,25 @@
 #include <vector>
 #include <string>
 #include <algorithm>
+#include <cstdint>
 #include <cwctype>
 
-#pragma comment(lib, "kernel32.lib")
+extern "C" uint64_t asm_find_bytes_avx2(const uint8_t* haystack, uint64_t hlen, const uint8_t* needle, uint64_t nlen);
+
+static bool has_fast_avx2_needle(const std::string& str, const char* needle, size_t nlen) {
+#if defined(__GNUC__) || defined(__clang__)
+    static const bool avx2_ok = __builtin_cpu_supports("avx2");
+    if (avx2_ok && str.size() >= 32) {
+        return asm_find_bytes_avx2(
+            reinterpret_cast<const uint8_t*>(str.data()),
+            str.size(),
+            reinterpret_cast<const uint8_t*>(needle),
+            nlen
+        ) != ~0ULL;
+    }
+#endif
+    return str.find(needle, 0, nlen) != std::string::npos;
+}
 
 // Helper to check if a string looks like human readable text and NOT code
 bool IsHumanReadable(const std::wstring& str) {
@@ -51,7 +67,7 @@ bool IsHumanReadableASCII(const std::string& str) {
     
     if (space_count < 2) return false;
     if (alpha_count < (str.length() / 2)) return false;
-    if (str.find("function(") != std::string::npos) return false;
+    if (has_fast_avx2_needle(str, "function(", 9)) return false;
     
     return true;
 }
