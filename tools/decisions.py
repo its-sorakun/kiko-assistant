@@ -32,9 +32,9 @@ DEFAULT_ROUTING_CRITERIA = {
     "casual_chat": "Normal conversation, chit-chat, greetings, feelings, anime, or questions requiring no tool execution.",
     "spotify_music": "Playing, pausing, searching, controlling, or queuing music and playlists on Spotify.",
     "weather": "Inquiries about weather conditions, temperature, rain warnings, or forecasts.",
-    "system_hardware": "Checking CPU, GPU, RAM, storage drives, PC specs, hardware details, CPUID/ISA flags, hypervisor status, kernel handles/pools/syscalls, temperature, battery, hardware specifications, managing Windows permissions (camera, microphone, location), or controlling system volume, microphone mute, per-app audio mixer, and switching audio output devices.",
+    "system_hardware": "Checking CPU, GPU, RAM, storage drives, PC specs, hardware details, CPUID/ISA flags, AES-NI crypto support, generating hardware random passwords/tokens via RDRAND/RDSEED, encrypting or decrypting secrets/text via AES-NI, hypervisor status, kernel handles/pools/syscalls, temperature, battery, hardware specifications, managing Windows permissions (camera, microphone, location), or controlling system volume, microphone mute, per-app audio mixer, and switching audio output devices.",
     "window_screen": "Inspecting active window content, memory dump reading, analyzing the visual screen, or inspecting and analyzing image files, pictures, photos, screenshots, or visual attachments.",
-    "file_process": "Launching programs, killing processes, checking network ports, opening folders, finding files, or inspecting file/folder size and metadata.",
+    "file_process": "Launching programs, killing processes, checking network ports, opening folders, finding files, scanning inside local files for patterns, or inspecting file/folder size and metadata.",
     "power_standby": "Commands to sleep, nap, enter standby mode, lock the PC, or shut down.",
     "web_research": "Visiting websites, checking URLs or links, browsing web pages, online searches, real-world facts, current events, recent anime/movie releases, or PDF queries.",
     "notes_tasks": "Viewing, creating, updating, or deleting notes and to-dos in the local notes app."
@@ -141,7 +141,8 @@ CATEGORY_TOOL_MAPPING = {
         "get_system_stats", "get_hardware_details", "get_kernel_telemetry", "get_current_model",
         "list_available_models", "switch_ai_model", "get_bluetooth_devices",
         "connect_bluetooth_device", "toggle_bluetooth_power", "toggle_windows_permission",
-        "get_audio_status", "control_master_audio", "control_app_audio", "switch_audio_output"
+        "get_audio_status", "control_master_audio", "control_app_audio", "switch_audio_output",
+        "check_hardware_crypto_support", "generate_hardware_random", "aes_encrypt_text", "aes_decrypt_text"
     ],
     "window_screen": [
         "get_active_window", "read_active_window_content", "analyze_screen", "analyze_image", "perform_global_search", "read_clipboard"
@@ -149,7 +150,7 @@ CATEGORY_TOOL_MAPPING = {
     "file_process": [
         "launch_program", "force_kill_process", "get_process_by_port", "kill_process_by_port",
         "open_directory", "list_directory_contents", "open_file", "inspect_path", "perform_global_search",
-        "query_registry_value"
+        "query_registry_value", "fast_pattern_scan"
     ],
     "power_standby": [
         "manage_power_state"
