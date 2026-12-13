@@ -39,6 +39,20 @@ def get_kiko_asm():
         ]
         lib.kiko_find_bytes.restype = ctypes.c_uint64
 
+        lib.kiko_find_bytes_nocase.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint64,
+            ctypes.c_void_p,
+            ctypes.c_uint64,
+        ]
+        lib.kiko_find_bytes_nocase.restype = ctypes.c_uint64
+
+        lib.kiko_has_null_byte.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint64,
+        ]
+        lib.kiko_has_null_byte.restype = ctypes.c_int32
+
         lib.kiko_crypto_probe_json.argtypes = [ctypes.c_char_p, ctypes.c_int]
         lib.kiko_crypto_probe_json.restype = ctypes.c_int32
 
