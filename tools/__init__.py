@@ -7,6 +7,7 @@ from .windowing import get_active_window, read_active_window_content
 from .filesystem import open_directory, list_directory_contents, open_file, inspect_path
 from .registry import query_registry_value
 from .media import control_system_media
+from .audio import get_audio_status, control_master_audio, control_app_audio, switch_audio_output
 from .power import manage_power_state
 from .memory import memorize_preferences, get_all_preferences, recall_semantic_memory
 from .search import perform_web_search, fetch_webpage_content
@@ -37,6 +38,10 @@ __all__ = [
     "kill_process_by_port",
     "read_active_window_content",
     "control_system_media",
+    "get_audio_status",
+    "control_master_audio",
+    "control_app_audio",
+    "switch_audio_output",
     "manage_power_state",
     "memorize_preferences",
     "get_all_preferences",
