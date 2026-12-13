@@ -78,3 +78,4 @@ def get_kiko_asm():
         _KIKO_ASM_DLL = None
 
     return _KIKO_ASM_DLL
+
