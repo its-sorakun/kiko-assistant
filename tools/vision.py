@@ -42,30 +42,36 @@ def analyze_screen(prompt: str) -> str:
         shm = mmap.mmap(-1, MAX_SIZE, tagname=map_name, access=mmap.ACCESS_WRITE)
 
         # Spawning the capture tool inherits this memory mapping. The OS keeps the block alive as long as this handle remains open.
-        subprocess.run([capture_tool, map_name], capture_output=True, text=True, check=True)
-        
-        shm.seek(0)
-        
-        # The C++ tool writes the display dimensions at the 0x0 offset before dumping the raw buffer.
-        width, height = struct.unpack('ii', shm.read(8))
-        
-        pixel_size = width * height * 4
-        raw_pixels = shm.read(pixel_size)
-        
-        # Reconstruct the physical pixel grid natively without incurring SSD I/O.
-        img = Image.frombytes("RGBA", (width, height), raw_pixels, "raw", "BGRA")
-        
-        # Heuristic: Check if the DXGI capture is a solid black screen (MPO / Anti-Cheat blocking)
-        from PIL import ImageStat
-        stat = ImageStat.Stat(img)
-        
-        # If the average pixel value across RGB is extremely close to 0, it's essentially pitch black
-        if sum(stat.mean[:3]) < 1.0:
-            print(f"   [⚠️ DXGI returned a black screen (MPO/Anti-Cheat). Falling back to GDI BitBlt...]")
-            use_gdi_fallback = True
+        cap_res = subprocess.run([capture_tool, map_name], capture_output=True, text=True, creationflags=0x08000000)
 
-    except subprocess.CalledProcessError:
-        print(f"   [⚠️ DXGI capture failed. Falling back to GDI BitBlt...]")
+        if cap_res.returncode == 2 or "BLACK_FRAME:" in (cap_res.stdout or ""):
+            print("   [⚡ AVX2 pre-scan detected black DXGI frame (MPO/Anti-Cheat). Falling back to GDI BitBlt...]")
+            use_gdi_fallback = True
+        elif cap_res.returncode != 0:
+            print("   [⚠️ DXGI capture failed. Falling back to GDI BitBlt...]")
+            use_gdi_fallback = True
+        else:
+            shm.seek(0)
+            
+            # The C++ tool writes the display dimensions at the 0x0 offset before dumping the raw buffer.
+            width, height = struct.unpack('ii', shm.read(8))
+            
+            pixel_size = width * height * 4
+            raw_pixels = shm.read(pixel_size)
+            
+            # Reconstruct the physical pixel grid natively without incurring SSD I/O.
+            img = Image.frombytes("RGBA", (width, height), raw_pixels, "raw", "BGRA")
+            
+            # If the C++ AVX2 kernel already verified frame luminance, skip redundant Pillow pixel stat scanning
+            if "AVX2_AVG_RGB:" not in (cap_res.stdout or ""):
+                from PIL import ImageStat
+                stat = ImageStat.Stat(img)
+                if sum(stat.mean[:3]) < 1.0:
+                    print("   [⚠️ DXGI returned a black screen (MPO/Anti-Cheat). Falling back to GDI BitBlt...]")
+                    use_gdi_fallback = True
+
+    except Exception:
+        print("   [⚠️ DXGI capture error. Falling back to GDI BitBlt...]")
         use_gdi_fallback = True
 
     if use_gdi_fallback or img is None:
