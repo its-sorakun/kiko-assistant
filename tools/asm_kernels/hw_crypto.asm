@@ -192,3 +192,4 @@ asm_aes128_cbc_decrypt:
     movdqu [rdx], xmm1
 .dec_done:
     ret
+
