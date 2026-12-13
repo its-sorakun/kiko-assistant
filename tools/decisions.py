@@ -32,7 +32,7 @@ DEFAULT_ROUTING_CRITERIA = {
     "casual_chat": "Normal conversation, chit-chat, greetings, feelings, anime, or questions requiring no tool execution.",
     "spotify_music": "Playing, pausing, searching, controlling, or queuing music and playlists on Spotify.",
     "weather": "Inquiries about weather conditions, temperature, rain warnings, or forecasts.",
-    "system_hardware": "Checking CPU, GPU, RAM, storage drives, PC specs, hardware details, temperature, battery, hardware specifications, managing Windows permissions (camera, microphone, location), or controlling system volume, microphone mute, per-app audio mixer, and switching audio output devices.",
+    "system_hardware": "Checking CPU, GPU, RAM, storage drives, PC specs, hardware details, CPUID/ISA flags, hypervisor status, kernel handles/pools/syscalls, temperature, battery, hardware specifications, managing Windows permissions (camera, microphone, location), or controlling system volume, microphone mute, per-app audio mixer, and switching audio output devices.",
     "window_screen": "Inspecting active window content, memory dump reading, analyzing the visual screen, or inspecting and analyzing image files, pictures, photos, screenshots, or visual attachments.",
     "file_process": "Launching programs, killing processes, checking network ports, opening folders, finding files, or inspecting file/folder size and metadata.",
     "power_standby": "Commands to sleep, nap, enter standby mode, lock the PC, or shut down.",
@@ -138,7 +138,7 @@ CATEGORY_TOOL_MAPPING = {
         "get_current_weather", "get_hourly_forcast", "get_weekly_forcast", "toggle_windows_permission"
     ],
     "system_hardware": [
-        "get_system_stats", "get_hardware_details", "get_current_model",
+        "get_system_stats", "get_hardware_details", "get_kernel_telemetry", "get_current_model",
         "list_available_models", "switch_ai_model", "get_bluetooth_devices",
         "connect_bluetooth_device", "toggle_bluetooth_power", "toggle_windows_permission",
         "get_audio_status", "control_master_audio", "control_app_audio", "switch_audio_output"
