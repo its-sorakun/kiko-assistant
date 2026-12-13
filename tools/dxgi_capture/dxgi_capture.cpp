@@ -10,6 +10,28 @@
 #include <vector>
 #include <cstdint>
 
+extern "C" {
+    uint64_t asm_scan_bgra_rgb_sum_avx2(const uint8_t* pixels, uint64_t pixel_count);
+}
+
+static uint64_t scan_bgra_rgb_sum_scalar(const uint8_t* pixels, uint64_t pixel_count) {
+    uint64_t total = 0;
+    for (uint64_t i = 0; i < pixel_count; ++i) {
+        total += pixels[0] + pixels[1] + pixels[2];
+        pixels += 4;
+    }
+    return total;
+}
+
+static uint64_t scan_bgra_rgb_sum(const uint8_t* pixels, uint64_t pixel_count) {
+#if defined(__GNUC__) || defined(__clang__)
+    if (__builtin_cpu_supports("avx2")) {
+        return asm_scan_bgra_rgb_sum_avx2(pixels, pixel_count);
+    }
+#endif
+    return scan_bgra_rgb_sum_scalar(pixels, pixel_count);
+}
+
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
 
@@ -156,11 +178,32 @@ int main(int argc, char* argv[]) {
 
         d3dContext->Unmap(stagingTexture, 0);
 
+        uint64_t pixelCount = static_cast<uint64_t>(width) * static_cast<uint64_t>(height);
+        uint64_t rgbSum = scan_bgra_rgb_sum(imageData.data(), pixelCount);
+        double avgRgb = (pixelCount > 0) ? (static_cast<double>(rgbSum) / static_cast<double>(pixelCount)) : 0.0;
+
+        // Detect pitch-black frames caused by MPO / Anti-Cheat in C++ via AVX2 before copying megabytes into shared RAM
+        if (avgRgb < 1.0) {
+            std::cout << "BLACK_FRAME:" << avgRgb << std::endl;
+            deskDupl->ReleaseFrame();
+            if (stagingTexture) stagingTexture->Release();
+            if (acquiredDesktopImage) acquiredDesktopImage->Release();
+            if (desktopResource) desktopResource->Release();
+            if (deskDupl) deskDupl->Release();
+            if (dxgiOutput1) dxgiOutput1->Release();
+            if (dxgiOutput) dxgiOutput->Release();
+            if (dxgiAdapter) dxgiAdapter->Release();
+            if (dxgiDevice) dxgiDevice->Release();
+            if (d3dContext) d3dContext->Release();
+            if (d3dDevice) d3dDevice->Release();
+            return 2;
+        }
+
         if (!WriteToSharedMemory(mapName.c_str(), width, height, imageData)) {
             std::cerr << "Failed to write to shared memory!" << std::endl;
             return 1;
         } else {
-            std::cout << "SUCCESS:" << mapName << std::endl;
+            std::cout << "SUCCESS:" << mapName << "|AVX2_AVG_RGB:" << avgRgb << std::endl;
         }
     } else {
         std::cerr << "Failed to map staging texture" << std::endl;
