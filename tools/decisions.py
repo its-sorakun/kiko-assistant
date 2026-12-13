@@ -32,7 +32,7 @@ DEFAULT_ROUTING_CRITERIA = {
     "casual_chat": "Normal conversation, chit-chat, greetings, feelings, anime, or questions requiring no tool execution.",
     "spotify_music": "Playing, pausing, searching, controlling, or queuing music and playlists on Spotify.",
     "weather": "Inquiries about weather conditions, temperature, rain warnings, or forecasts.",
-    "system_hardware": "Checking CPU, GPU, RAM, storage drives, PC specs, hardware details, temperature, battery, hardware specifications, or managing Windows permissions (camera, microphone, location).",
+    "system_hardware": "Checking CPU, GPU, RAM, storage drives, PC specs, hardware details, temperature, battery, hardware specifications, managing Windows permissions (camera, microphone, location), or controlling system volume, microphone mute, per-app audio mixer, and switching audio output devices.",
     "window_screen": "Inspecting active window content, memory dump reading, analyzing the visual screen, or inspecting and analyzing image files, pictures, photos, screenshots, or visual attachments.",
     "file_process": "Launching programs, killing processes, checking network ports, opening folders, finding files, or inspecting file/folder size and metadata.",
     "power_standby": "Commands to sleep, nap, enter standby mode, lock the PC, or shut down.",
@@ -131,7 +131,8 @@ CATEGORY_TOOL_MAPPING = {
         "spotify_search_and_play", "spotify_transfer_playback", "spotify_get_devices",
         "spotify_create_and_fill_playlist", "spotify_get_queue", "spotify_get_user_playlists",
         "spotify_play_user_playlist", "spotify_get_user_stats", "spotify_get_playlist_tracks",
-        "spotify_add_track_to_playlist", "control_system_media"
+        "spotify_add_track_to_playlist", "control_system_media",
+        "get_audio_status", "control_master_audio", "control_app_audio"
     ],
     "weather": [
         "get_current_weather", "get_hourly_forcast", "get_weekly_forcast", "toggle_windows_permission"
@@ -139,7 +140,8 @@ CATEGORY_TOOL_MAPPING = {
     "system_hardware": [
         "get_system_stats", "get_hardware_details", "get_current_model",
         "list_available_models", "switch_ai_model", "get_bluetooth_devices",
-        "connect_bluetooth_device", "toggle_bluetooth_power", "toggle_windows_permission"
+        "connect_bluetooth_device", "toggle_bluetooth_power", "toggle_windows_permission",
+        "get_audio_status", "control_master_audio", "control_app_audio", "switch_audio_output"
     ],
     "window_screen": [
         "get_active_window", "read_active_window_content", "analyze_screen", "analyze_image", "perform_global_search", "read_clipboard"
