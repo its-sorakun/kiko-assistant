@@ -21,6 +21,8 @@
 extern "C" {
     float asm_cosine_similarity_f32(const float* q, const float* v, uint64_t dim);
     uint64_t asm_find_bytes_avx2(const uint8_t* haystack, uint64_t hlen, const uint8_t* needle, uint64_t nlen);
+    uint64_t asm_find_bytes_nocase_avx2(const uint8_t* haystack, uint64_t hlen, const uint8_t* needle, uint64_t nlen);
+    int32_t asm_has_null_avx2(const uint8_t* data, uint64_t len);
     void asm_cpuid_raw(uint32_t leaf, uint32_t subleaf, uint32_t out_regs[4]);
     uint64_t asm_xgetbv_raw(uint32_t xcr);
     int32_t asm_rdrand64(uint64_t* out_val);
@@ -173,6 +175,34 @@ static uint64_t scalar_find_bytes(const uint8_t* h, uint64_t hl, const uint8_t* 
     return ~0ULL;
 }
 
+static inline uint8_t fold_ascii_byte(uint8_t b) {
+    return (b >= 'A' && b <= 'Z') ? static_cast<uint8_t>(b | 0x20) : b;
+}
+
+static uint64_t scalar_find_bytes_nocase(const uint8_t* h, uint64_t hl, const uint8_t* n, uint64_t nl) {
+    if (nl == 0) return 0;
+    if (!h || !n || nl > hl) return ~0ULL;
+    uint64_t limit = hl - nl;
+    uint8_t first = fold_ascii_byte(n[0]);
+    for (uint64_t i = 0; i <= limit; ++i) {
+        if (fold_ascii_byte(h[i]) != first) continue;
+        bool match = true;
+        for (uint64_t j = 1; j < nl; ++j) {
+            if (fold_ascii_byte(h[i + j]) != fold_ascii_byte(n[j])) {
+                match = false;
+                break;
+            }
+        }
+        if (match) return i;
+    }
+    return ~0ULL;
+}
+
+static int32_t scalar_has_null(const uint8_t* data, uint64_t len) {
+    if (!data || len == 0) return 0;
+    return (std::memchr(data, 0, len) != nullptr) ? 1 : 0;
+}
+
 // Windows CNG SHA-256 and HMAC-SHA256 helpers used strictly for passphrase KDF & ciphertext integrity tag
 static bool sha256_hash(const uint8_t* data, size_t len, uint8_t out32[32]) {
     BCRYPT_ALG_HANDLE hAlg = nullptr;
@@ -244,6 +274,22 @@ __declspec(dllexport) uint64_t kiko_find_bytes(const uint8_t* haystack, uint64_t
         return asm_find_bytes_avx2(haystack, hlen, needle, nlen);
     }
     return scalar_find_bytes(haystack, hlen, needle, nlen);
+}
+
+__declspec(dllexport) uint64_t kiko_find_bytes_nocase(const uint8_t* haystack, uint64_t hlen, const uint8_t* needle, uint64_t nlen) {
+    const CryptoCaps& caps = cached_caps();
+    if (caps.hasAvx2) {
+        return asm_find_bytes_nocase_avx2(haystack, hlen, needle, nlen);
+    }
+    return scalar_find_bytes_nocase(haystack, hlen, needle, nlen);
+}
+
+__declspec(dllexport) int32_t kiko_has_null_byte(const uint8_t* data, uint64_t len) {
+    const CryptoCaps& caps = cached_caps();
+    if (caps.hasAvx2) {
+        return asm_has_null_avx2(data, len);
+    }
+    return scalar_has_null(data, len);
 }
 
 __declspec(dllexport) int32_t kiko_crypto_probe_json(char* outBuf, int bufSize) {
