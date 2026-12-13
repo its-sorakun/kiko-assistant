@@ -84,3 +84,4 @@ asm_cosine_similarity_f32:
     vxorps xmm0, xmm0, xmm0
     vzeroupper
     ret
+
