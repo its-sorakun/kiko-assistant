@@ -3,10 +3,12 @@
 # Coordinates SQLite database operations for preferences, semantic memory vectors, and session persistence.
 
 import sqlite3
-import os 
+import os
 import struct
 import math
 import datetime
+import ctypes
+from .asm_kernels import get_kiko_asm
 
 # Source - https://stackoverflow.com/a/9271479
 # Posted by paxdiablo, modified by community. See post 'Timeline' for change history
@@ -89,32 +91,46 @@ def recall_semantic_memory(query_vector: list = None, query_text: str = ""):
             except Exception:
                 pass
                 
-    # 2. Semantic vector cosine similarity
+    # 2. Semantic vector cosine similarity (accelerated by AVX2+FMA kiko_asm.dll when available)
     if query_vector:
         try:
             retrieved_data = cur.execute("SELECT content, vector FROM semantic_memory ORDER BY id DESC LIMIT 200")
             best_score = -1.0
             best_content = None
-            
-            for row in retrieved_data:
-                content = row[0]
-                if content in seen_contents:
-                    continue
-                vector = struct.unpack('f' * 3072, row[1])
-                
-                dot_product = sum(a * b for a, b in zip(query_vector, vector))
+            dim = len(query_vector)
+            expected_bytes = dim * 4
+
+            asm_lib = get_kiko_asm()
+            if asm_lib is not None and dim > 0:
+                q_arr = (ctypes.c_float * dim)(*query_vector)
+                cos_fn = asm_lib.kiko_cosine_similarity_f32
+                for row in retrieved_data:
+                    content = row[0]
+                    blob = row[1]
+                    if content in seen_contents or not blob or len(blob) != expected_bytes:
+                        continue
+                    similarity = float(cos_fn(q_arr, blob, dim))
+                    if similarity > best_score:
+                        best_score = similarity
+                        best_content = content
+            else:
                 magnitude_query = math.sqrt(sum(a * a for a in query_vector))
-                magnitude_vector = math.sqrt(sum(b * b for b in vector))
-                
-                if magnitude_query == 0 or magnitude_vector == 0:
-                    similarity = 0
-                else:
-                    similarity = dot_product / (magnitude_query * magnitude_vector)
-                    
-                if similarity > best_score:
-                    best_score = similarity
-                    best_content = content
-                    
+                for row in retrieved_data:
+                    content = row[0]
+                    blob = row[1]
+                    if content in seen_contents or not blob or len(blob) != expected_bytes:
+                        continue
+                    vector = struct.unpack('f' * dim, blob)
+                    dot_product = sum(a * b for a, b in zip(query_vector, vector))
+                    magnitude_vector = math.sqrt(sum(b * b for b in vector))
+                    if magnitude_query == 0 or magnitude_vector == 0:
+                        similarity = 0.0
+                    else:
+                        similarity = dot_product / (magnitude_query * magnitude_vector)
+                    if similarity > best_score:
+                        best_score = similarity
+                        best_content = content
+
             if best_score > 0.52 and best_content:
                 matched_contents.append(best_content)
         except Exception:
