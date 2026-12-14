@@ -174,6 +174,12 @@ UNIVERSAL_TOOL_NAMES = [
     "get_all_preferences"
 ]
 
+def _prune_category(category: str, all_tools_lookup: dict) -> list:
+    target_tool_names = set(CATEGORY_TOOL_MAPPING.get(category, []))
+    target_tool_names.update(UNIVERSAL_TOOL_NAMES)
+    return [all_tools_lookup[name] for name in target_tool_names if name in all_tools_lookup]
+
+
 def prune_tools_for_prompt(user_input: str, all_tools_lookup: dict, default_tools: list) -> tuple[str, list, float]:
     """
     Dynamically prunes Kiko's 50+ tool schemas down to only the relevant subsystem for the user's prompt.
@@ -186,11 +192,10 @@ def prune_tools_for_prompt(user_input: str, all_tools_lookup: dict, default_tool
     if re.search(retry_correction_regex, user_input, re.I):
         return ("all_tools", default_tools, 1.0)
 
-    # Fast-path 2: Explicit URLs or web addresses directly route to web_research in 0ms
-    if re.search(r'https?://\S+|www\.\S+|\b[a-zA-Z0-9.-]+\.(?:com|org|net|dev|io|html|edu|gov)\b', user_input, re.I):
-        target_tool_names = set(CATEGORY_TOOL_MAPPING.get("web_research", []))
-        target_tool_names.update(UNIVERSAL_TOOL_NAMES)
-        pruned = [all_tools_lookup[name] for name in target_tool_names if name in all_tools_lookup]
+    # Fast-path 2: Explicit web URLs or domain addresses directly route to web_research in 0ms
+    # Excludes .html/.htm unless prefixed by http(s):// or www. so local HTML files route to file_process
+    if re.search(r'https?://\S+|www\.\S+|\b[a-zA-Z0-9.-]+\.(?:com|org|net|dev|io|edu|gov)\b', user_input, re.I):
+        pruned = _prune_category("web_research", all_tools_lookup)
         if pruned:
             return ("web_research", pruned, 1.0)
 
@@ -198,18 +203,14 @@ def prune_tools_for_prompt(user_input: str, all_tools_lookup: dict, default_tool
     image_ext_regex = r'\.(?:png|jpe?g|webp|bmp|gif)\b'
     visual_keywords_regex = r'\b(look at this|check this image|what is this image|clipboard image|see this image|inspect this picture|what do you see in this)\b'
     if '[ATTACHMENT:' in user_input or re.search(image_ext_regex, user_input, re.I) or re.search(visual_keywords_regex, user_input, re.I):
-        target_tool_names = set(CATEGORY_TOOL_MAPPING.get("window_screen", []))
-        target_tool_names.update(UNIVERSAL_TOOL_NAMES)
-        pruned = [all_tools_lookup[name] for name in target_tool_names if name in all_tools_lookup]
+        pruned = _prune_category("window_screen", all_tools_lookup)
         if pruned:
             return ("window_screen", pruned, 1.0)
 
-    # Fast-path 4: Explicit local text, code, config, or log filenames route directly to file_process in 0ms
-    text_ext_regex = r'\.(?:txt|md|py|cpp|c|h|hpp|asm|js|ts|css|json|yaml|yml|toml|ini|cfg|conf|log|csv|sql|ps1|bat|sh)\b'
+    # Fast-path 4: Local document, spreadsheet, web markup, code, or log extensions route directly to file_process in 0ms
+    text_ext_regex = r'\.(?:txt|md|py|cpp|c|h|hpp|asm|js|ts|html|htm|css|xml|svg|json|yaml|yml|toml|ini|cfg|conf|log|csv|sql|ps1|bat|sh|xlsx|docx)\b'
     if re.search(text_ext_regex, user_input, re.I):
-        target_tool_names = set(CATEGORY_TOOL_MAPPING.get("file_process", []))
-        target_tool_names.update(UNIVERSAL_TOOL_NAMES)
-        pruned = [all_tools_lookup[name] for name in target_tool_names if name in all_tools_lookup]
+        pruned = _prune_category("file_process", all_tools_lookup)
         if pruned:
             return ("file_process", pruned, 1.0)
 
@@ -221,11 +222,7 @@ def prune_tools_for_prompt(user_input: str, all_tools_lookup: dict, default_tool
     if routing.get("error") or confidence < 0.60:
         return ("all_tools", default_tools, confidence)
 
-    # Gather tools for the target category
-    target_tool_names = set(CATEGORY_TOOL_MAPPING.get(category, []))
-    target_tool_names.update(UNIVERSAL_TOOL_NAMES)
-
-    pruned = [all_tools_lookup[name] for name in target_tool_names if name in all_tools_lookup]
+    pruned = _prune_category(category, all_tools_lookup)
 
     # If no matching tool was resolved, fall back safely
     if not pruned:
