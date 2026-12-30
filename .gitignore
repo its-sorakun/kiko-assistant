@@ -43,3 +43,18 @@ start_server.bat
 venv/
 .kiko_port
 .agents
+
+# Android build artifacts and local signing config
+android/.gradle/
+android/build/
+android/*/build/
+android/local.properties
+android/.idea/
+android/captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.jks
+*.keystore
+keystore.properties
