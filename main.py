@@ -6,6 +6,7 @@
 from tools.memory import save_vector_memory, recall_semantic_memory, get_recent_interactions, format_elapsed_time
 from tools.decisions import prune_tools_for_prompt
 import tools.process_monitor as process_monitor
+import tools.mobile_bridge as mobile_bridge
 import os
 import time
 import datetime
@@ -206,6 +207,7 @@ def thermal_monitor_thread():
             # Trigger alert if it crosses the threshold that aren't already in an overheated state
             if cpu_celsius >= cpu_warning_threshold and not cpu_is_overheating:
                 cpu_overlay_process = subprocess.Popen([sys.executable, overlay_script, f"{cpu_celsius:.1f}", "CPU"])
+                mobile_bridge.push_thermal_alert("CPU", cpu_celsius, cpu_warning_threshold)
                 cpu_is_overheating = True
                 
             # Only reset the state if the temp drops sufficiently below the threshold (prevent micro-bouncing spam)
@@ -229,6 +231,7 @@ def thermal_monitor_thread():
             
             if gpu_celsius >= gpu_warning_threshold and not gpu_is_overheating:
                 gpu_overlay_process = subprocess.Popen([sys.executable, overlay_script, f"{gpu_celsius:.1f}", "GPU"])
+                mobile_bridge.push_thermal_alert("GPU", gpu_celsius, gpu_warning_threshold)
                 gpu_is_overheating = True
                 
             elif gpu_celsius < gpu_reset_threshold and gpu_is_overheating:
@@ -314,6 +317,7 @@ def process_monitor_thread():
     # Runs real-time background monitoring across user processes, system processes, and Windows services.
     # Remains active throughout Kiko's lifetime (including standby mode) and stops cleanly when Kiko exits.
     def _on_security_alert(alert: dict) -> None:
+        mobile_bridge.push_security_alert(alert)
         kind_label = "Windows Service" if alert.get("kind") == "service" else "Process"
         pid_info = f"PID {alert['pid']}" if alert.get("pid") else "no active PID"
         reasons_str = "; ".join(alert.get("reasons") or [])
@@ -549,6 +553,9 @@ def main():
     # Background user/system process and Windows service watcher (stays active across standby)
     process_watcher = threading.Thread(target=process_monitor_thread, daemon=True)
     process_watcher.start()
+
+    # Authenticated LAN/Tailscale WebSocket bridge mirroring GDI alerts to Android companion
+    mobile_bridge.start_bridge_thread()
 
     # Inactivity watchdog — auto-standby after STANDBY_TIMEOUT seconds of no input
     standby_watcher = threading.Thread(target=standby_watchdog_thread, daemon=True)
