@@ -34,7 +34,7 @@ DEFAULT_ROUTING_CRITERIA = {
     "weather": "Inquiries about weather conditions, temperature, rain warnings, or forecasts.",
     "system_hardware": "Checking CPU, GPU, RAM, storage drives, PC specs, hardware details, CPUID/ISA flags, AES-NI crypto support, generating hardware random passwords/tokens via RDRAND/RDSEED, encrypting or decrypting secrets/text via AES-NI, hypervisor status, kernel handles/pools/syscalls, temperature, battery, hardware specifications, managing Windows permissions (camera, microphone, location), or controlling system volume, microphone mute, per-app audio mixer, and switching audio output devices.",
     "window_screen": "Inspecting active window content, memory dump reading, analyzing the visual screen, or inspecting and analyzing image files, pictures, photos, screenshots, or visual attachments.",
-    "file_process": "Launching programs, killing processes, checking network ports, opening folders, finding files, reading text/code file contents, searching inside local files for patterns, or inspecting file/folder size and metadata.",
+    "file_process": "Launching programs, killing processes, checking network ports, auditing or monitoring running user and system processes, inspecting Windows services, handling suspicious process alerts or allowlists, opening folders, finding files, reading text/code file contents, searching inside local files for patterns, or inspecting file/folder size and metadata.",
     "power_standby": "Commands to sleep, nap, enter standby mode, lock the PC, or shut down.",
     "web_research": "Visiting websites, checking URLs or links, browsing web pages, online searches, real-world facts, current events, recent anime/movie releases, or PDF queries.",
     "notes_tasks": "Viewing, creating, updating, or deleting notes and to-dos in the local notes app."
@@ -149,6 +149,7 @@ CATEGORY_TOOL_MAPPING = {
     ],
     "file_process": [
         "launch_program", "force_kill_process", "get_process_by_port", "kill_process_by_port",
+        "scan_processes_and_services", "inspect_process_or_service", "manage_process_alert", "get_process_monitor_status",
         "open_directory", "list_directory_contents", "open_file", "read_file_contents", "inspect_path", "perform_global_search",
         "query_registry_value", "fast_pattern_scan"
     ],
@@ -180,7 +181,34 @@ def _prune_category(category: str, all_tools_lookup: dict) -> list:
     return [all_tools_lookup[name] for name in target_tool_names if name in all_tools_lookup]
 
 
-def prune_tools_for_prompt(user_input: str, all_tools_lookup: dict, default_tools: list) -> tuple[str, list, float]:
+_ALERT_TOOL_NAMES = (
+    "scan_processes_and_services",
+    "inspect_process_or_service",
+    "manage_process_alert",
+    "force_kill_process",
+    "get_process_monitor_status",
+)
+
+
+def _with_alert_tools(pruned: list, all_tools_lookup: dict, has_pending_alerts: bool) -> list:
+    if not has_pending_alerts:
+        return pruned
+    seen = {getattr(fn, "__name__", None) for fn in pruned}
+    merged = list(pruned)
+    for name in _ALERT_TOOL_NAMES:
+        fn = all_tools_lookup.get(name)
+        if fn is not None and name not in seen:
+            merged.append(fn)
+            seen.add(name)
+    return merged
+
+
+def prune_tools_for_prompt(
+    user_input: str,
+    all_tools_lookup: dict,
+    default_tools: list,
+    has_pending_alerts: bool = False,
+) -> tuple[str, list, float]:
     """
     Dynamically prunes Kiko's 50+ tool schemas down to only the relevant subsystem for the user's prompt.
     Uses gemini-decision-1 for sub-second intent classification with local deterministic fast-paths.
@@ -197,7 +225,7 @@ def prune_tools_for_prompt(user_input: str, all_tools_lookup: dict, default_tool
     if re.search(r'https?://\S+|www\.\S+|\b[a-zA-Z0-9.-]+\.(?:com|org|net|dev|io|edu|gov)\b', user_input, re.I):
         pruned = _prune_category("web_research", all_tools_lookup)
         if pruned:
-            return ("web_research", pruned, 1.0)
+            return ("web_research", _with_alert_tools(pruned, all_tools_lookup, has_pending_alerts), 1.0)
 
     # Fast-path 3: Image attachments, image filenames/extensions, or visual queries route directly to window_screen
     image_ext_regex = r'\.(?:png|jpe?g|webp|bmp|gif)\b'
@@ -205,11 +233,18 @@ def prune_tools_for_prompt(user_input: str, all_tools_lookup: dict, default_tool
     if '[ATTACHMENT:' in user_input or re.search(image_ext_regex, user_input, re.I) or re.search(visual_keywords_regex, user_input, re.I):
         pruned = _prune_category("window_screen", all_tools_lookup)
         if pruned:
-            return ("window_screen", pruned, 1.0)
+            return ("window_screen", _with_alert_tools(pruned, all_tools_lookup, has_pending_alerts), 1.0)
 
     # Fast-path 4: Local document, spreadsheet, web markup, code, or log extensions route directly to file_process in 0ms
     text_ext_regex = r'\.(?:txt|md|py|cpp|c|h|hpp|asm|js|ts|html|htm|css|xml|svg|json|yaml|yml|toml|ini|cfg|conf|log|csv|sql|ps1|bat|sh|xlsx|docx)\b'
     if re.search(text_ext_regex, user_input, re.I):
+        pruned = _prune_category("file_process", all_tools_lookup)
+        if pruned:
+            return ("file_process", pruned, 1.0)
+
+    # Fast-path 5: Explicit background process, Windows service, and security alert commands route directly in 0ms
+    proc_monitor_regex = r'\b(running process(?:es)?|background process(?:es)?|windows service(?:s)?|sus(?:picious)? process(?:es)?|process monitor|active services|whitelist|allowlist|stop_service|disable_service)\b|\bSEC-\d+\b'
+    if re.search(proc_monitor_regex, user_input, re.I):
         pruned = _prune_category("file_process", all_tools_lookup)
         if pruned:
             return ("file_process", pruned, 1.0)
@@ -228,7 +263,7 @@ def prune_tools_for_prompt(user_input: str, all_tools_lookup: dict, default_tool
     if not pruned:
         return ("all_tools", default_tools, confidence)
 
-    return (category, pruned, confidence)
+    return (category, _with_alert_tools(pruned, all_tools_lookup, has_pending_alerts), confidence)
 
 if __name__ == "__main__":
     # Diagnostic test harness and latency benchmark
