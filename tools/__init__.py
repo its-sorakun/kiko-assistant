@@ -2,6 +2,12 @@
 
 # Aggregating the modular tools here so main.py doesn't have to change import paths. This keeps the flat API surface intact for the LLM tool schemas while separating the underlying mechanics.
 from .process import launch_program, force_kill_process, get_process_by_port, kill_process_by_port
+from .process_monitor import (
+    scan_processes_and_services,
+    inspect_process_or_service,
+    manage_process_alert,
+    get_process_monitor_status,
+)
 from .telemetry import get_system_stats, get_hardware_details, get_kernel_telemetry, get_current_model, format_model_name, list_available_models, switch_ai_model
 from .windowing import get_active_window, read_active_window_content
 from .filesystem import open_directory, list_directory_contents, open_file, read_file_contents, inspect_path
@@ -95,5 +101,9 @@ __all__ = [
     "generate_hardware_random",
     "aes_encrypt_text",
     "aes_decrypt_text",
-    "fast_pattern_scan"
+    "fast_pattern_scan",
+    "scan_processes_and_services",
+    "inspect_process_or_service",
+    "manage_process_alert",
+    "get_process_monitor_status",
 ]
