@@ -5,6 +5,7 @@
 
 from tools.memory import save_vector_memory, recall_semantic_memory, get_recent_interactions, format_elapsed_time
 from tools.decisions import prune_tools_for_prompt
+import tools.process_monitor as process_monitor
 import os
 import time
 import datetime
@@ -132,6 +133,10 @@ If the user asks you to read, summarize, or extract information from a PDF docum
 If the user asks you to draft a job application email, you must use your existing tools (like web search and pdf querying) to gather context (like company details, HR email, and deciding on the best resume). Once you have chosen the best resume, call the `draft_and_copy_job_email` tool. This tool will internally draft the perfect professional email and auto-copy it to the clipboard. Wait for its output, and then excitedly tell the user you've copied the drafted email to their clipboard!
 If you draft code snippets or anything else, use the `copy_to_clipboard` tool to automatically copy it to the Windows clipboard for senpai, and let him know you copied it!
 If the user asks you to read, check, inspect, or tell them what is in their Windows clipboard (and no image attachment tag is present), use the `read_clipboard` tool to retrieve the text currently stored in the clipboard!
+SECURITY MONITOR & PROCESS/SERVICE PERMISSION RULE (CRITICAL):
+A background monitor continuously watches running user and system processes, Windows services, and listening sockets whenever Kiko is running (including standby mode). You also have `scan_processes_and_services`, `inspect_process_or_service`, `manage_process_alert`, and `get_process_monitor_status`.
+You are STRICTLY FORBIDDEN from killing a process (`force_kill_process` or `manage_process_alert(..., action='kill')`) or stopping/disabling a Windows service (`manage_process_alert(..., action='stop_service'|'disable_service')`) without explicit permission from senpai first!
+Whenever a security alert is pending or a suspicious process/service appears, clearly present the Alert ID, process/service name, PID, parent process, executable path, signature status, and why it was flagged, then ask senpai what to do (inspect deeply, kill, stop/disable service, allow/whitelist, or ignore). Only execute the chosen action once senpai explicitly tells you which option to run!
 If the user asks about the weather, call the appropriate weather tool. If a weather tool returns a "CRITICAL SYSTEM ERROR" about location permissions being denied, do NOT hallucinate or guess the weather. Instead, ask the user if you can turn on Windows location permissions. If they say yes, use `toggle_windows_permission(capability="location", enable=True)`, re-run the weather tool, and then IMMEDIATELY turn the permission back off using `toggle_windows_permission(capability="location", enable=False)`. If they say no, ask them to provide their city name and pass it to the `city_name` argument of the weather tools instead. If they ask for weather EXACTLY N hours later, call `get_hourly_forcast`, read the data, and ONLY reply with the weather for that specific hour (do not dump the full 5-hour forecast). If they ask for an hourly forecast beyond 5 hours, politely tell them you only have 5 hours of data. Do NOT reply with the current weather data unless explicitly asked. Be a smart assistant, you know when to tell weather and when not, use your wisdom.
 PROACTIVE TOOL USAGE IS MANDATORY:
 Do NOT wait for me to explicitly ask you to use a tool. If my statement implies an activity that your tools can measure or verify, you MUST use the tool BEFORE replying. 
@@ -304,6 +309,26 @@ def terminal_interceptor_thread():
                     
         except Exception as e:
             print(f"\n[Kiko Terminal Watcher Exception]: {e}")
+
+def process_monitor_thread():
+    # Runs real-time background monitoring across user processes, system processes, and Windows services.
+    # Remains active throughout Kiko's lifetime (including standby mode) and stops cleanly when Kiko exits.
+    def _on_security_alert(alert: dict) -> None:
+        kind_label = "Windows Service" if alert.get("kind") == "service" else "Process"
+        pid_info = f"PID {alert['pid']}" if alert.get("pid") else "no active PID"
+        reasons_str = "; ".join(alert.get("reasons") or [])
+        prompt_label = "\n> " if in_standby else "\nSenpai > "
+        print(
+            f"\n\n   [🚨 SECURITY ALERT {alert['alert_id']} | {alert['severity']}] "
+            f"Sus {kind_label}: {alert['name']} ({pid_info})\n"
+            f"   Path: {alert.get('exe_path')}\n"
+            f"   Why: {reasons_str}\n"
+            f"   Press Enter or reply (inspect / kill / allow / stop_service / ignore) — no action taken without permission.{prompt_label}",
+            end="",
+            flush=True,
+        )
+
+    process_monitor.start_monitor_loop(on_alert=_on_security_alert, poll_interval=2.0)
 
 def standby_watchdog_thread():
     # Inactivity watchdog that auto-triggers standby after STANDBY_TIMEOUT seconds of silence.
@@ -521,6 +546,10 @@ def main():
     terminal_watcher = threading.Thread(target=terminal_interceptor_thread, daemon=True)
     terminal_watcher.start()
 
+    # Background user/system process and Windows service watcher (stays active across standby)
+    process_watcher = threading.Thread(target=process_monitor_thread, daemon=True)
+    process_watcher.start()
+
     # Inactivity watchdog — auto-standby after STANDBY_TIMEOUT seconds of no input
     standby_watcher = threading.Thread(target=standby_watchdog_thread, daemon=True)
     standby_watcher.start()
@@ -621,27 +650,39 @@ def main():
             wake_context = ""
             
             # Handle wake-up from standby mode
+            pending_alerts = process_monitor.get_pending_security_alerts()
+            alert_review_requested = False
             if in_standby:
                 restore_normal_resources()
                 nap_duration = time.time() - standby_start_time
                 nap_str = format_standby_duration(nap_duration)
                 in_standby = False
                 
-                # Empty input or simple wake phrases — just wake up with a cute message
+                # Empty input or simple wake phrases — surface pending security alerts first if any exist
                 wake_phrases = ['', 'wake up', 'hey', 'kiko', 'yo', 'oi', 'ohayo', 'morning']
                 if user_input.strip().lower() in wake_phrases:
-                    print("   [⚡ Kiko is waking up...]")
-                    try:
-                        wake_prompt = (
-                            f"You just woke up from a {nap_str} nap/standby! "
-                            f"The user woke you up. Stretch, yawn cutely, and greet them! "
-                            f"Mention how long you napped ({nap_str})."
+                    if pending_alerts:
+                        alert_review_requested = True
+                        wake_context = (
+                            f"[System notice: You just woke up from a {nap_str} standby because senpai checked in on a pending security alert. "
+                            f"Brief him on the pending suspicious process/service alert(s) below and ask what he wants to do (inspect / kill / whitelist / stop_service / ignore). "
+                            f"Do NOT kill or stop anything without explicit permission.]\n"
                         )
-                        response = send_with_fallback(wake_prompt)
-                        print(f"\nKiko ({tools.format_model_name(model_name)}): {response.text}")
-                    except Exception as e:
-                        print(f"\n   [💫 *yawns* Kiko is back after a {nap_str} nap!]")
-                    continue
+                        user_input = "Show me the suspicious process/service alert(s) detected while I was away and ask what to do."
+                        print(f"   [💫 Kiko wakes up after a {nap_str} nap with pending security alert(s)!]")
+                    else:
+                        print("   [⚡ Kiko is waking up...]")
+                        try:
+                            wake_prompt = (
+                                f"You just woke up from a {nap_str} nap/standby! "
+                                f"The user woke you up. Stretch, yawn cutely, and greet them! "
+                                f"Mention how long you napped ({nap_str})."
+                            )
+                            response = send_with_fallback(wake_prompt)
+                            print(f"\nKiko ({tools.format_model_name(model_name)}): {response.text}")
+                        except Exception as e:
+                            print(f"\n   [💫 *yawns* Kiko is back after a {nap_str} nap!]")
+                        continue
                 else:
                     # User typed an actual command on wake — process it immediately
                     woke_from_standby = True
@@ -670,10 +711,15 @@ def main():
                 continue
             
             if not user_input.strip():
-                continue
+                if pending_alerts:
+                    alert_review_requested = True
+                    user_input = "Explain the newly detected suspicious process or service alert(s) and ask me what to do."
+                else:
+                    continue
             
             # Detect drag-and-dropped image files, local workspace paths, or Windows clipboard images
-            user_input = resolve_terminal_input_attachments(user_input)
+            if not alert_review_requested:
+                user_input = resolve_terminal_input_attachments(user_input)
 
             # convert user_input into a vector embedding
             embedding_response = client.models.embed_content(
@@ -690,15 +736,25 @@ def main():
             current_time = datetime.datetime.now().strftime("%A, %Y-%m-%d %H:%M:%S")
             time_context = f"[Current System Time: {current_time}]\n"
             
-            augmented_prompt = f"{time_context}{wake_context}{user_input}"
-            if memory_match:
+            alert_context = ""
+            if pending_alerts:
+                alert_context = process_monitor.format_alerts_for_context(pending_alerts) + "\n"
+                process_monitor.mark_alerts_prompted([a["alert_id"] for a in pending_alerts if not a.get("prompted")])
+
+            augmented_prompt = f"{time_context}{wake_context}{alert_context}{user_input}"
+            if memory_match and not alert_review_requested:
                 # print(f"\n RAG Engine found a Cosine Similarity match.")
                 # print(f" Context Injected: {memory_match}")
-                augmented_prompt = f"{time_context}{wake_context}Context from past conversation:\n{memory_match}\n\nUser: {user_input}"
+                augmented_prompt = f"{time_context}{wake_context}{alert_context}Context from past conversation:\n{memory_match}\n\nUser: {user_input}"
 
                 
             # Run the pre-flight decisions router to prune active tool schemas
-            category, turn_tools, conf = prune_tools_for_prompt(user_input, all_tools_lookup, available_tools)
+            category, turn_tools, conf = prune_tools_for_prompt(
+                user_input,
+                all_tools_lookup,
+                available_tools,
+                has_pending_alerts=bool(pending_alerts),
+            )
             if category != "all_tools":
                 print(f"   [🎯 Router: {category} ({conf:.1%}) -> {len(turn_tools)} tools active]")
 
